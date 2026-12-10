@@ -1,7 +1,7 @@
+<!-- Title is a Conventional Commit: `feat: add boomerang cooldown`. -->
+
 Closes #
 
 ## What changed
 
-## How it was checked
-
-## Rollback
+## How it was verified
