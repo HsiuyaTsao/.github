@@ -1,0 +1,17 @@
+name: Task
+description: One change that fits in one pull request
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How to check it, as a command or an observable result
+    validations:
+      required: true

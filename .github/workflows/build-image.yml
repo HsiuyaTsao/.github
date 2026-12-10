@@ -1,0 +1,62 @@
+name: build-image
+
+# Reusable: build a Docker image; push it to ghcr.io only when `push` is true.
+# Pull requests call it with push: false, so the Dockerfile is checked without publishing.
+# Uses the caller's GITHUB_TOKEN; no other secret.
+
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        description: Image path under ghcr.io, lowercase (for example owner/app)
+        type: string
+        required: true
+      context:
+        description: Docker build context
+        type: string
+        default: .
+      dockerfile:
+        description: Dockerfile path, relative to the repository root
+        type: string
+        default: Dockerfile
+      push:
+        description: Push the image to ghcr.io
+        type: boolean
+        default: false
+    outputs:
+      digest:
+        description: Image digest, empty when nothing was pushed
+        value: ${{ jobs.build.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - if: inputs.push
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          push: ${{ inputs.push }}
+          tags: ghcr.io/${{ inputs.image-name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
