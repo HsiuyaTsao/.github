@@ -41,6 +41,8 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false   # the token stays out of .git, which the build context can include
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
@@ -51,12 +53,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - id: name
+        env:
+          IMAGE_NAME: ${{ inputs.image-name }}
+        run: echo "image=${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"   # ghcr.io refuses uppercase
+
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile }}
           push: ${{ inputs.push }}
-          tags: ghcr.io/${{ inputs.image-name }}:${{ github.sha }}
+          tags: ghcr.io/${{ steps.name.outputs.image }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

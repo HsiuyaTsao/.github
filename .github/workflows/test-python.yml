@@ -19,8 +19,12 @@ on:
         description: Space-separated requirements files, relative to working-directory
         type: string
         default: requirements.txt
+      cache-dependency-path:
+        description: Glob of the files that key the pip cache, relative to working-directory. Set it when your requirements files do not match requirements*.txt
+        type: string
+        default: requirements*.txt
       pre-install:
-        description: Shell run before pip install (for example an extra index URL). Empty for none
+        description: Shell run before pip install (for example an extra index URL). Empty for none. It is executed as code, so never build it from event data such as a branch name
         type: string
         default: ''
       test-command:
@@ -39,16 +43,20 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ inputs.python-version }}
           cache: pip
-          cache-dependency-path: ${{ inputs.working-directory }}/requirements*.txt
+          cache-dependency-path: ${{ inputs.working-directory }}/${{ inputs.cache-dependency-path }}
 
       - name: Pre-install
         if: inputs.pre-install != ''
-        run: ${{ inputs.pre-install }}
+        env:
+          PRE_INSTALL: ${{ inputs.pre-install }}
+        run: eval "$PRE_INSTALL"
 
       - name: Install requirements
         env:
@@ -61,4 +69,5 @@ jobs:
       - name: Test
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
+        shell: bash   # bash -eo pipefail: a piped test command (| tee) fails when the tests fail
         run: eval "$TEST_COMMAND"
