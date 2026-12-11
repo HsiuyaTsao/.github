@@ -21,6 +21,12 @@ jobs:
 
 Try a change on a branch first: point one caller at `@<branch>`, then merge. A job that only one repo needs stays in that repo.
 
+### Self-hosted runners
+
+Both workflows take a `runner-labels` input, a JSON array for `runs-on` (default `["ubuntu-latest"]`). My private repos pass `'["self-hosted","carrel"]'` and run on a runner VM in Carrel, which does not use the GitHub-hosted minutes.
+
+A self-hosted runner executes whatever code the workflow runs, and its user can use Docker. So use it only for private repos where I am the only one who pushes. Before a repo goes public, remove its runner and set its jobs back to `ubuntu-latest`.
+
 ## README
 
 Every project uses [templates/README.md](templates/README.md). [templates/blocks.md](templates/blocks.md) has the Quick start for each project type: `service`, `web` and `research`.
