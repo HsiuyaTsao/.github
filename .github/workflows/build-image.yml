@@ -23,6 +23,10 @@ on:
         description: Push the image to ghcr.io
         type: boolean
         default: false
+      runner-labels:
+        description: JSON array of runner labels for runs-on, for example '["self-hosted","carrel"]'. Only pass labels of your own runners
+        type: string
+        default: '["ubuntu-latest"]'
     outputs:
       digest:
         description: Image digest, empty when nothing was pushed
@@ -33,7 +37,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner-labels) }}
     permissions:
       contents: read
       packages: write

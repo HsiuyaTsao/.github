@@ -31,13 +31,17 @@ on:
         description: Command that runs the tests
         type: string
         default: python -m pytest
+      runner-labels:
+        description: JSON array of runner labels for runs-on, for example '["self-hosted","carrel"]'. Only pass labels of your own runners
+        type: string
+        default: '["ubuntu-latest"]'
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner-labels) }}
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
