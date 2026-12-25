@@ -19,9 +19,12 @@ Add the SSH alias that Carrel returns to `~/.ssh/config`, then run the scripts f
 # Register runners. One runner runs one job at a time, so a repository that has parallel jobs gets several.
 bash register.sh ci-runner.<tenant> HsiuyaTsao/elearning:ci-runner-elearning HsiuyaTsao/elearning:ci-runner-elearning-2 HsiuyaTsao/elearning-rag:ci-runner-rag
 
-# Weekly Docker cleanup (7-day-old data) and a disk check that fails above 80%.
+# Weekly Docker cleanup (7-day-old data), a disk check that fails above 80%, and a needrestart rule
+# that keeps package upgrades from restarting the runners.
 bash maintenance.sh ci-runner.<tenant>
 ```
+
+Ubuntu's unattended-upgrades runs needrestart after each upgrade, and needrestart restarts every service that uses an upgraded library. A restarted runner cancels the job it holds: on 2026-12-24 at 22:51 UTC a libc6 upgrade restarted all three runners, and two backend shards of a PR run ended with "The runner has received a shutdown signal". `maintenance.sh` writes `/etc/needrestart/conf.d/actions-runner.conf` so the runners are left running; they load the new library at the next reboot or `systemctl restart "actions.runner.*"`, which is safe only when no job is running.
 
 Registering again with a name that already exists fails. Delete the old registration first with `gh api -X DELETE repos/<owner>/<repo>/actions/runners/<id>`; the ids come from `gh api repos/<owner>/<repo>/actions/runners`.
 

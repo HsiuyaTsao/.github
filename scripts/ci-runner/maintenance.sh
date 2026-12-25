@@ -3,6 +3,21 @@
 set -euo pipefail
 VM=${1:?usage: maintenance.sh <ssh-alias>}
 
+# Every call below goes through one SSH connection: many logins through the Carrel jump host get
+# the whole department's IP blocked.
+mkdir -p "$HOME/.ssh/cm"
+ssh() { command ssh -o ControlMaster=auto -o ControlPath="$HOME/.ssh/cm/%C" -o ControlPersist=10m "$@"; }
+
+# unattended-upgrades runs needrestart, which restarts every service using an upgraded library.
+# A runner that restarts cancels its job ("The runner has received a shutdown signal"), as on
+# 2026-12-24 when a libc6 upgrade restarted all runners. The runners pick up the new library at
+# the next reboot or manual restart instead.
+ssh "$VM" 'sudo tee /etc/needrestart/conf.d/actions-runner.conf >/dev/null' <<'E'
+# Installed by dot-github/scripts/ci-runner/maintenance.sh: never restart GitHub Actions runners
+# after a package upgrade, since a restart cancels the job they are running.
+$nrconf{override_rc}{qr(^actions\.runner\.)} = 0;
+E
+
 ssh "$VM" 'sudo tee /usr/local/bin/runner-disk-check >/dev/null' <<'E'
 #!/bin/sh
 # Fails (so systemd marks the unit failed) when / is more than 80% full.
