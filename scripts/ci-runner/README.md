@@ -28,6 +28,16 @@ The daily job runs as the login user, who is in the `docker` group, and writes i
 
 Ubuntu's unattended-upgrades runs needrestart after each upgrade, and needrestart restarts every service that uses an upgraded library. A restarted runner cancels the job it holds: on 2026-12-24 at 22:51 UTC a libc6 upgrade restarted all three runners, and two backend shards of a PR run ended with "The runner has received a shutdown signal". `maintenance.sh` writes `/etc/needrestart/conf.d/actions-runner.conf` so the runners are left running; they load the new library at the next reboot or `systemctl restart "actions.runner.*"`, which is safe only when no job is running.
 
+### How many runners
+
+The VM is now 16 vCPU, 24 GiB RAM, 80 GB disk (resized from the table above). A full elearning PR run has 11 jobs: 6 backend shards, `tools`, `frontend`, `wisp`, `image` and `pr-title`. With two elearning runners it takes about 30 minutes, mostly in the queue. On 2026-12-25 the VM was sampled every 10 seconds through such a run on two elearning runners plus the idle rag runner. Peak load average was 4.9, CPU was never less than 50% idle, and available memory never dropped below 21.2 GiB, about 1.5 GiB below idle. Two more elearning runners (`ci-runner-elearning-3` and `-4`) should therefore leave well over the 4 GiB floor. Re-measure before adding a fifth:
+
+```sh
+bash register.sh ci-runner.<tenant> HsiuyaTsao/elearning:ci-runner-elearning-3 HsiuyaTsao/elearning:ci-runner-elearning-4
+```
+
+`register.sh` restarts only the runners it just registered, because restarting a runner that holds a job cancels the job.
+
 Registering again with a name that already exists fails. Delete the old registration first with `gh api -X DELETE repos/<owner>/<repo>/actions/runners/<id>`; the ids come from `gh api repos/<owner>/<repo>/actions/runners`.
 
 ## Switch back to GitHub-hosted runners
