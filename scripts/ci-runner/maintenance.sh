@@ -1,5 +1,6 @@
 #!/bin/bash
-# Weekly Docker cleanup and a disk check on the ci-runner VM. Run once; it installs systemd timers.
+# Docker cleanup and a disk check on the ci-runner VM. Run once; it installs a daily cron job for
+# the login user (in the docker group) and a weekly systemd timer.
 set -euo pipefail
 VM=${1:?usage: maintenance.sh <ssh-alias>}
 
@@ -16,6 +17,16 @@ ssh "$VM" 'sudo tee /etc/needrestart/conf.d/actions-runner.conf >/dev/null' <<'E
 # Installed by dot-github/scripts/ci-runner/maintenance.sh: never restart GitHub Actions runners
 # after a package upgrade, since a restart cancels the job they are running.
 $nrconf{override_rc}{qr(^actions\.runner\.)} = 0;
+E
+
+# Daily, as the login user: what CI jobs leave behind. Stopped containers, unused anonymous volumes
+# (postgres service containers made one per job until their data moved to tmpfs, elearning #106),
+# untagged images from rebuilt tags, images not used for a week, and build cache over 3 days old
+# or beyond 10 GB. Tagged base images younger than a week stay, so jobs do not pull them again.
+# The line replaces the earlier hourly #106 entry; other crontab lines are kept.
+ssh "$VM" '{ crontab -l 2>/dev/null | grep -vE "elearning #106|docker (volume|builder) prune"; cat; } | crontab - && crontab -l' <<'E'
+# ci-runner daily Docker cleanup (dot-github scripts/ci-runner/maintenance.sh; elearning #106)
+30 4 * * * { date; docker container prune -f --filter until=24h; docker volume prune -f; docker image prune -f; docker image prune -af --filter until=168h; docker builder prune -f --filter until=72h; docker builder prune -f --keep-storage 10GB; df -h /; } > $HOME/docker-cleanup.log 2>&1
 E
 
 ssh "$VM" 'sudo tee /usr/local/bin/runner-disk-check >/dev/null' <<'E'

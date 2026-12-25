@@ -19,10 +19,12 @@ Add the SSH alias that Carrel returns to `~/.ssh/config`, then run the scripts f
 # Register runners. One runner runs one job at a time, so a repository that has parallel jobs gets several.
 bash register.sh ci-runner.<tenant> HsiuyaTsao/elearning:ci-runner-elearning HsiuyaTsao/elearning:ci-runner-elearning-2 HsiuyaTsao/elearning-rag:ci-runner-rag
 
-# Weekly Docker cleanup (7-day-old data), a disk check that fails above 80%, and a needrestart rule
-# that keeps package upgrades from restarting the runners.
+# Daily Docker cleanup (cron, 04:30 VM time), weekly cleanup of 7-day-old data with a disk check that
+# fails above 80% (systemd timer), and a needrestart rule that keeps package upgrades from restarting the runners.
 bash maintenance.sh ci-runner.<tenant>
 ```
+
+The daily job runs as the login user, who is in the `docker` group, and writes its last run to `~/docker-cleanup.log`. It removes stopped containers, unused anonymous volumes, untagged images, images unused for a week, and build cache older than 3 days or above 10 GB. Service containers used to leave one anonymous volume per job (elearning #106, about 8 GB a day); the elearning workflow now keeps postgres data on tmpfs, and the volume prune stays as a safety net. On 2026-12-25 the first run took `/` from 76% (19 GB free) to 36% (50 GB free), mostly 92 untagged images and old build cache.
 
 Ubuntu's unattended-upgrades runs needrestart after each upgrade, and needrestart restarts every service that uses an upgraded library. A restarted runner cancels the job it holds: on 2026-12-24 at 22:51 UTC a libc6 upgrade restarted all three runners, and two backend shards of a PR run ended with "The runner has received a shutdown signal". `maintenance.sh` writes `/etc/needrestart/conf.d/actions-runner.conf` so the runners are left running; they load the new library at the next reboot or `systemctl restart "actions.runner.*"`, which is safe only when no job is running.
 
