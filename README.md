@@ -65,7 +65,11 @@ Check a README before you commit it:
 python3 scripts/ste-lint.py README.md
 ```
 
-`scripts/ste-lint.py` is a copy of the script in [asd-ste100-skill](https://github.com/danyuchn/asd-ste100-skill) (MIT), taken from zyx1121/.github without changes.
+`scripts/ste-lint.py` is a copy of the script in [asd-ste100-skill](https://github.com/danyuchn/asd-ste100-skill) (MIT), taken from zyx1121/.github. This copy has 3 fixes:
+
+- A sentence that wraps onto the next line counts as one sentence.
+- A longer code fence can hold a shorter one.
+- Columns count the inline code that the rules skip.
 
 ## Repo settings
 
