@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Vendored from https://github.com/danyuchn/asd-ste100-skill/blob/main/scripts/ste-lint.py (MIT, Copyright (c) 2026 Dustin Yuchen Teng).
+# Local changes: wrapped sentences, nested code fences, and columns after inline code.
 """Deterministic linter for the structural STE rules in SKILL.md.
 
 Checks only rules verifiable without ASD's dictionary. Deliberately never
@@ -73,13 +74,89 @@ SYNONYM_GROUPS = [
 
 MAX_WORDS = 25  # descriptions cap; instructions cap is 20 but undetectable without context
 
-CODE_FENCE = re.compile(r"^(```|~~~)")
+FENCE_OPEN = re.compile(r"^(?P<run>`{3,}|~{3,})(?P<info>.*)$")
+FENCE_CLOSE = re.compile(r"^(?P<run>`{3,}|~{3,})\s*$")
 INLINE_CODE = re.compile(r"`[^`]*`")
+SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
+HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
 LIST_ITEM_START = re.compile(
     r"^(?P<indent> {0,3})(?P<marker>[-*+]|[0-9]+[.)])(?P<gap> +)(?P<body>.*)$"
 )
 CONJUNCTION_END = re.compile(r"\b(?:and|or)\s*$", re.I)
 TABLE_SEPARATOR_CELL = re.compile(r"^:?-{3,}:?$")
+
+
+def _fence_step(stripped, fence):
+    """Return (is_delimiter, fence) after reading one stripped line.
+
+    `fence` is the run that opened the current block, or None outside a block.
+    As in CommonMark, only a run of the same character that is at least as
+    long as the opener, with nothing after it, closes the block. So a
+    four-backtick block can show a three-backtick block inside it.
+    """
+    if fence is None:
+        m = FENCE_OPEN.match(stripped)
+        if not m or (m.group("run")[0] == "`" and "`" in m.group("info")):
+            return False, None
+        return True, m.group("run")
+    m = FENCE_CLOSE.match(stripped)
+    if m and m.group("run")[0] == fence[0] and len(m.group("run")) >= len(fence):
+        return True, None
+    return False, fence
+
+
+def _mask_inline_code(text):
+    """Blank out code spans but keep their width, so columns still match the source."""
+    return INLINE_CODE.sub(lambda m: " " * len(m.group(0)), text)
+
+
+def _sentence_spans(line):
+    """Yield (start, text, complete) for each sentence piece of one line."""
+    start = 0
+    for brk in SENTENCE_BREAK.finditer(line):
+        yield start, line[start:brk.start()], True
+        start = brk.end()
+    rest = line[start:].rstrip()
+    if rest.strip():
+        yield start, rest, bool(SENTENCE_END.search(rest))
+
+
+class _SentenceCounter:
+    """Count words per sentence across the lines of one paragraph.
+
+    A sentence that wraps onto the next line is still one sentence. Call
+    flush() at every paragraph boundary (blank line, heading, list item,
+    table, code block) so that sentences never join across blocks.
+    """
+
+    def __init__(self, filename, findings):
+        self.filename = filename
+        self.findings = findings
+        self.pending = None  # [words, line, col] of an open sentence
+
+    def feed(self, text, lineno, column):
+        for start, piece, complete in _sentence_spans(text):
+            words = len(piece.split())
+            if not words:
+                continue
+            if self.pending is None:
+                lead = len(piece) - len(piece.lstrip())
+                self.pending = [0, lineno, column + start + lead + 1]
+            self.pending[0] += words
+            if complete:
+                self.flush()
+
+    def flush(self):
+        if self.pending is None:
+            return
+        n, lineno, col = self.pending
+        self.pending = None
+        if n > MAX_WORDS:
+            self.findings.append({"file": self.filename, "line": lineno, "col": col,
+                                  "rule": "long-sentence", "level": "advisory-free",
+                                  "match": f"{n} words",
+                                  "message": f"Sentence has {n} words (cap {MAX_WORDS}). Split it."})
 
 
 def _word_re(base):
@@ -161,16 +238,12 @@ def _markdown_table_cells(lines):
 def _dangling_conjunction_findings(text, filename):
     lines = text.splitlines()
     findings = []
-    in_fence = False
+    fence = None
     index = 0
     while index < len(lines):
         line = lines[index]
-        stripped = line.strip()
-        if CODE_FENCE.match(stripped):
-            in_fence = not in_fence
-            index += 1
-            continue
-        if in_fence:
+        is_delimiter, fence = _fence_step(line.strip(), fence)
+        if is_delimiter or fence:
             index += 1
             continue
         start = LIST_ITEM_START.match(line)
@@ -183,16 +256,12 @@ def _dangling_conjunction_findings(text, filename):
                           + len(start.group("gap")))
         item_lines = [(index, start.group("body"))]
         next_index = index + 1
-        item_fence = False
+        item_fence = None
         while next_index < len(lines):
             candidate = lines[next_index]
-            candidate_stripped = candidate.strip()
-            if CODE_FENCE.match(candidate_stripped):
-                # Fence delimiters are state markers, not meaningful item lines.
-                item_fence = not item_fence
-                next_index += 1
-                continue
-            if item_fence:
+            # Fence delimiters are state markers, not meaningful item lines.
+            is_delimiter, item_fence = _fence_step(candidate.strip(), item_fence)
+            if is_delimiter or item_fence:
                 next_index += 1
                 continue
             if not _is_list_continuation(candidate, content_indent):
@@ -220,10 +289,9 @@ def _dangling_conjunction_findings(text, filename):
                     raw for line_index, raw in item_lines
                     if line_index == end_line_index
                 )
-                masked_end_line = INLINE_CODE.sub(
-                    lambda match: " " * len(match.group(0)), raw_end_line
+                raw_conjunction = CONJUNCTION_END.search(
+                    _mask_inline_code(raw_end_line)
                 )
-                raw_conjunction = CONJUNCTION_END.search(masked_end_line)
                 finding_line = end_line_index + 1
                 finding_col = raw_conjunction.start() + 1 if raw_conjunction else 1
             findings.append({
@@ -242,20 +310,25 @@ def _dangling_conjunction_findings(text, filename):
 def lint(text, filename="<stdin>"):
     findings = []
     words_total = 0
-    in_fence = False
+    fence = None
     lines = text.splitlines()
     table_cells = _markdown_table_cells(lines)
+    sentences = _SentenceCounter(filename, findings)
     # first occurrence of each synonym-group member: (group_idx, base) -> (line, col, match)
     seen_synonyms = {}
     for lineno, raw_line in enumerate(lines, 1):
-        if CODE_FENCE.match(raw_line.strip()):
-            in_fence = not in_fence
+        is_delimiter, fence = _fence_step(raw_line.strip(), fence)
+        if is_delimiter or fence:
+            sentences.flush()
             continue
-        if in_fence:
-            continue
+        is_table = lineno - 1 in table_cells
+        block_start = (not raw_line.strip() or is_table
+                       or HEADING.match(raw_line) or LIST_ITEM_START.match(raw_line))
+        if block_start:
+            sentences.flush()
         segments = table_cells.get(lineno - 1, [(raw_line, 0)])
         for segment, source_column in segments:
-            line = INLINE_CODE.sub("", segment)
+            line = _mask_inline_code(segment)
             words_total += len(line.split())
             for rule_id, level, pattern, msg in RULES:
                 for m in pattern.finditer(line):
@@ -276,14 +349,12 @@ def lint(text, filename="<stdin>"):
                         seen_synonyms[(gi, base)] = (
                             lineno, source_column + m.start() + 1, m.group(0)
                         )
-            for sent in re.split(r"(?<=[.!?])\s+", line):
-                n = len(sent.split())
-                if n > MAX_WORDS:
-                    findings.append({"file": filename, "line": lineno,
-                                     "col": source_column + 1,
-                                     "rule": "long-sentence", "level": "advisory-free",
-                                     "match": f"{n} words",
-                                     "message": f"Sentence has {n} words (cap {MAX_WORDS}). Split it."})
+            sentences.feed(line, lineno, source_column)
+            if is_table:
+                sentences.flush()  # a table cell never runs on into the next cell
+        if HEADING.match(raw_line):
+            sentences.flush()  # a heading never runs on into the paragraph below it
+    sentences.flush()
     # synonym rotation: flag each member after the first, at its first occurrence
     for gi, group in enumerate(SYNONYM_GROUPS):
         present = [(seen_synonyms[(gi, b)], b) for b in group if (gi, b) in seen_synonyms]
@@ -434,6 +505,35 @@ def selftest():
     long_sentences = [f for f in findings if f["rule"] == "long-sentence"]
     assert len(long_sentences) == 1, long_sentences
     assert long_sentences[0]["match"] == "26 words", long_sentences
+    # a sentence wrapped over two lines is still one sentence
+    half = " ".join(f"w{number}" for number in range(15))
+    findings, _ = lint(f"Intro.  {half}\n{half}.")
+    long_sentences = [f for f in findings if f["rule"] == "long-sentence"]
+    assert len(long_sentences) == 1, long_sentences
+    assert long_sentences[0]["match"] == "30 words", long_sentences
+    assert (long_sentences[0]["line"], long_sentences[0]["col"]) == (1, 9), long_sentences
+    # ...but never across a blank line, heading, list item, table or code block
+    for gap in ("\n\n", "\n# Title\n", "\n- item\n", "\n```\ncode\n```\n"):
+        findings, _ = lint(f"{half}{gap}{half}.")
+        assert not any(f["rule"] == "long-sentence" for f in findings), (gap, findings)
+    findings, _ = lint(f"# {half}\n{half}.")
+    assert not any(f["rule"] == "long-sentence" for f in findings), findings
+    # a longer fence holds a shorter one: the inner fence does not close it
+    findings, _ = lint("````md\n```\na; b\n```\nc; d\n````\ne; f")
+    semis = [f for f in findings if f["rule"] == "semicolon"]
+    assert [f["line"] for f in semis] == [7], semis
+    findings, _ = lint("~~~\n```\na; b\n~~~\nc; d")
+    assert [f["line"] for f in findings if f["rule"] == "semicolon"] == [5], findings
+    # a backtick run with a backtick in its info string is inline code, not a fence
+    findings, _ = lint("```a`b```; c")
+    assert any(f["rule"] == "semicolon" for f in findings), findings
+    # columns count the code spans that the rules ignore
+    findings, _ = lint("Run `make test`; then stop.")
+    semis = [f for f in findings if f["rule"] == "semicolon"]
+    assert len(semis) == 1 and semis[0]["col"] == 16, semis
+    findings, _ = lint("| a | b |\n| --- | --- |\n| `x` | `y`; z |")
+    semis = [f for f in findings if f["rule"] == "semicolon"]
+    assert len(semis) == 1 and semis[0]["col"] == 12, semis
     # synonym rotation: second member flagged, first named as the keeper
     findings, _ = lint("Check the config file. Then verify the output. Verify twice.")
     rot = [f for f in findings if f["rule"] == "synonym-rotation"]
