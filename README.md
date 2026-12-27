@@ -7,7 +7,8 @@ README template, default community health files and shared workflows for `Hsiuya
 | Workflow | Does |
 |----------|------|
 | [test-python.yml](.github/workflows/test-python.yml) | Install requirements and run a test command |
-| [build-image.yml](.github/workflows/build-image.yml) | Build a Docker image. Push to ghcr.io when `push: true` |
+| [build-image.yml](.github/workflows/build-image.yml) | Build a Docker image and push nothing. Needs only `contents: read` |
+| [publish-image.yml](.github/workflows/publish-image.yml) | Build a Docker image and push it to ghcr.io. The caller grants `packages: write` |
 
 A repo calls one with a `uses:` line:
 
@@ -23,7 +24,7 @@ Try a change on a branch first: point one caller at `@<branch>`, then merge. A j
 
 ### Self-hosted runners
 
-Both workflows take a `runner-labels` input, a JSON array for `runs-on` (default `["ubuntu-latest"]`). My private repos pass `'["self-hosted","carrel"]'` and run on a runner VM in Carrel, which does not use the GitHub-hosted minutes.
+All 3 workflows take a `runner-labels` input, a JSON array for `runs-on` (default `["ubuntu-latest"]`). My private repos pass `'["self-hosted","carrel"]'` and run on a runner VM in Carrel, which does not use the GitHub-hosted minutes.
 
 A self-hosted runner executes whatever code the workflow runs, and its user can use Docker. So use it only for private repos where I am the only one who pushes. Before a repo goes public, remove its runner and set its jobs back to `ubuntu-latest`.
 
